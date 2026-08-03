@@ -13,6 +13,12 @@
 # testing
 /coverage
 
+# student data and spreadsheet exports
+*.csv
+*.tsv
+*.xls
+*.xlsx
+
 # next.js
 /.next/
 /.vinext/
@@ -20,7 +26,16 @@
 
 # misc
 .DS_Store
+Thumbs.db
 *.pem
+.eslintcache
+*.tsbuildinfo
+
+# editors
+.idea/
+.vscode/
+*.swp
+*.swo
 
 # debug
 npm-debug.log*
@@ -30,6 +45,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
