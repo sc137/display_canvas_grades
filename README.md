@@ -1,10 +1,6 @@
-# Grade Display
+# Display Canvas Gradebook
 
-## Live application
-
-### [Open Grade Display](https://sc137.github.io/display_canvas_grades/)
-
-> **Live page URL:** `https://sc137.github.io/display_canvas_grades/`
+### [View this in your browser](https://sc137.github.io/display_canvas_grades/)
 
 Grade Display turns a Canvas gradebook CSV export into a readable course summary. It is a static, single-purpose web app: all CSV processing stays in the browser, and the file is never uploaded to a server.
 
