@@ -29,8 +29,10 @@ jobs:
         uses: actions/configure-pages@v5
       - name: Install dependencies
         run: npm ci
-      - name: Build static site
-        run: npm run build
+      - name: Lint source
+        run: npm run lint
+      - name: Build and verify static site
+        run: npm test
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:

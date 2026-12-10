@@ -9,7 +9,7 @@ async function render() {
 test("static export renders the grade CSV upload interface", async () => {
   const html = await render();
   assert.match(html, /<title>Grade Display \| Canvas Grade Summary<\/title>/i);
-  assert.match(html, /Turn a Canvas grade export into a clear class summary\./);
+  assert.match(html, /<h1[^>]*>Turn a Canvas grade export into a clear class summary\.<\/h1>/);
   assert.match(html, /Drag your grade export here/);
   assert.match(html, /Choose CSV file/);
   assert.match(html, /processed only in this browser/);

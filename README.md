@@ -1,19 +1,37 @@
 # Display Canvas Gradebook
 
-### [View this in your browser](https://sc137.github.io/display_canvas_grades/)
+[Open Grade Display](https://sc137.github.io/display_canvas_grades/)
 
-Grade Display turns a Canvas gradebook CSV export into a readable course summary. It is a static, single-purpose web app: all CSV processing stays in the browser, and the file is never uploaded to a server.
+Grade Display turns a Canvas Gradebook CSV export into a class summary. The browser processes the file locally.
 
 ## Features
 
 - drag-and-drop or file-picker CSV import
 - course name from the export filename
 - course number, CRN, and total possible points
-- sortable-looking, alternating student rows with color-coded letter grades
+- a class table with color-coded letter grades
 - student filtering and keyboard selection
 - a focused assignment-by-assignment student view
 - grade distribution chart
 - CSV export of the class summary
+
+## Screenshots
+
+Both views use a fictional class and sample grades.
+
+### Class summary
+
+![Class summary with current grades for seven sample students and an A–F distribution chart](docs/screenshots/class-summary.png)
+
+### Student detail
+
+![Student detail with current grade, earned points, and four assignment results](docs/screenshots/student-detail.png)
+
+## Checking grades
+
+The class table and summary CSV use the Canvas **Current Points**, **Current Score**, and **Current Grade** columns. Blank scores appear as a dash on screen and remain blank in the summary CSV. An explicit zero stays zero.
+
+Before posting final grades, verify the **Final**, **Unposted**, and **Override** values in Canvas. The summary CSV is for review. [Canvas Gradebook export guide](https://community.instructure.com/en/instructure/kb/articles/660866-come-posso-esportare-i-voti-nel-registro-delle-valutazioni)
 
 ## Data privacy
 
@@ -41,29 +59,9 @@ npm run start
 
 The production site is generated in `out/`, and `npm run start` serves that folder at <http://localhost:3000>.
 
-## Publish with GitHub Pages
+## Deployment
 
-The included `.github/workflows/deploy-pages.yml` workflow builds and deploys the site whenever `main` is pushed. The application will be published at `https://sc137.github.io/display_canvas_grades/`.
-
-1. Create a GitHub repository and push this project to its `main` branch.
-2. In the repository, open **Settings > Pages**.
-3. Under **Build and deployment**, choose **GitHub Actions** as the source.
-4. Open the repository's **Actions** tab to follow the deployment.
-
-No server, database, or ChatGPT hosting is required.
-
-### First push
-
-```bash
-git init
-git add .
-git commit -m "Initial Grade Display release"
-git branch -M main
-git remote add origin https://github.com/sc137/display_canvas_grades.git
-git push -u origin main
-```
-
-Before committing, run `git status` and confirm that no student-data files are listed.
+The GitHub Pages workflow checks and deploys the static site when `main` is pushed. Deployment status is available in the repository’s **Actions** tab.
 
 ## Commands
 

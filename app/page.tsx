@@ -12,8 +12,8 @@ type AssignmentResult = {
 type StudentGrade = {
   id: string;
   name: string;
-  pointsEarned: number;
-  gradePercent: number;
+  pointsEarned: number | null;
+  gradePercent: number | null;
   letterGrade: string;
   assignments: AssignmentResult[];
 };
@@ -53,8 +53,9 @@ function parseCsv(text: string) {
     } else if (character === ",") {
       row.push(field);
       field = "";
-    } else if (character === "\n") {
-      row.push(field.replace(/\r$/, ""));
+    } else if (character === "\n" || character === "\r") {
+      if (character === "\r" && text[index + 1] === "\n") index += 1;
+      row.push(field);
       if (row.some((value) => value.trim())) rows.push(row);
       row = [];
       field = "";
@@ -63,7 +64,8 @@ function parseCsv(text: string) {
     }
   }
 
-  row.push(field.replace(/\r$/, ""));
+  if (inQuotes) throw new Error("This CSV contains an unfinished quoted field.");
+  row.push(field);
   if (row.some((value) => value.trim())) rows.push(row);
   return rows;
 }
@@ -92,9 +94,11 @@ function parseClassName(fileName: string) {
   return namePortion?.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim() ?? "";
 }
 
-function numberAt(row: string[], index: number) {
-  const value = Number.parseFloat(row[index] ?? "");
-  return Number.isFinite(value) ? value : 0;
+function parseNumber(text = "") {
+  const trimmed = text.trim();
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
 }
 
 function buildReport(text: string, fileName: string): GradeReport {
@@ -133,8 +137,8 @@ function buildReport(text: string, fileName: string): GradeReport {
   const firstAssignmentIndex = sectionIndex + 1;
   const assignmentColumns = headers.flatMap((name, index) => {
     if (index < firstAssignmentIndex || index >= currentPointsIndex) return [];
-    const pointsPossible = Number.parseFloat(pointsRow[index] ?? "");
-    if (!Number.isFinite(pointsPossible)) return [];
+    const pointsPossible = parseNumber(pointsRow[index]);
+    if (pointsPossible === null) return [];
     return [{
       index,
       name: name.replace(/\s+\(\d+\)\s*$/, "").trim(),
@@ -154,20 +158,19 @@ function buildReport(text: string, fileName: string): GradeReport {
 
   const section = studentRows[0][sectionIndex] ?? "";
   const course = parseSection(section);
-  const className = parseClassName(fileName) || course.courseNumber;
+  const className = parseClassName(fileName) || course.courseNumber || "Canvas gradebook";
   const students = studentRows.map((row, rowIndex) => ({
     id: row[idIndex]?.trim() || `${row[studentIndex].trim()}-${rowIndex}`,
     name: row[studentIndex].trim(),
-    pointsEarned: numberAt(row, currentPointsIndex),
-    gradePercent: numberAt(row, currentScoreIndex),
-    letterGrade: row[currentGradeIndex]?.trim() || "—",
+    pointsEarned: parseNumber(row[currentPointsIndex]),
+    gradePercent: parseNumber(row[currentScoreIndex]?.trim().replace(/%$/, "")),
+    letterGrade: row[currentGradeIndex]?.trim() ?? "",
     assignments: assignmentColumns.map((assignment) => {
       const rawScore = row[assignment.index]?.trim() ?? "";
-      const pointsEarned = Number.parseFloat(rawScore);
       return {
         name: assignment.name,
         pointsPossible: assignment.pointsPossible,
-        pointsEarned: Number.isFinite(pointsEarned) ? pointsEarned : null,
+        pointsEarned: parseNumber(rawScore),
         rawScore,
       };
     }),
@@ -176,9 +179,18 @@ function buildReport(text: string, fileName: string): GradeReport {
   return { ...course, className, totalPossiblePoints, students, fileName };
 }
 
-function escapeCsv(value: string | number) {
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+function escapeCsv(value: string) {
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+function formatScore(value: number | null, suffix = "") {
+  return value === null ? "—" : `${value.toFixed(2)}${suffix}`;
+}
+
+function pointsMissed(assignment: AssignmentResult) {
+  return assignment.pointsEarned === null
+    ? null
+    : Math.max(assignment.pointsPossible - assignment.pointsEarned, 0);
 }
 
 function gradeBand(letterGrade: string) {
@@ -194,6 +206,9 @@ function gradeColorClass(letterGrade: string) {
 export default function Home() {
   const inputRef = useRef<HTMLInputElement>(null);
   const studentFilterRef = useRef<HTMLInputElement>(null);
+  const reportHeadingRef = useRef<HTMLHeadingElement>(null);
+  const studentHeadingRef = useRef<HTMLHeadingElement>(null);
+  const latestImport = useRef(0);
   const [report, setReport] = useState<GradeReport | null>(null);
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -220,18 +235,22 @@ export default function Home() {
   const focusedAssignments = selectedStudent
     ? selectedStudent.assignments.filter((assignment) => {
         if (assignmentFilter === "missed") {
-          return assignment.pointsEarned !== null
-            && assignment.pointsEarned < assignment.pointsPossible;
+          return (pointsMissed(assignment) ?? 0) > 0;
         }
         if (assignmentFilter === "zeros") {
-          return assignment.pointsEarned === null || assignment.pointsEarned === 0;
+          return !assignment.rawScore || assignment.pointsEarned === 0;
         }
         return true;
       })
     : [];
 
   useEffect(() => {
+    if (report) reportHeadingRef.current?.focus();
+  }, [report]);
+
+  useEffect(() => {
     if (!selectedStudent) return;
+    studentHeadingRef.current?.focus();
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeStudent();
     };
@@ -241,6 +260,7 @@ export default function Home() {
 
   async function loadFile(file?: File) {
     if (!file) return;
+    const importId = ++latestImport.current;
     setError("");
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
@@ -250,11 +270,14 @@ export default function Home() {
     }
 
     try {
-      setReport(buildReport(await file.text(), file.name));
+      const contents = await file.text();
+      if (importId !== latestImport.current) return;
+      setReport(buildReport(contents, file.name));
       setStudentFilter("");
       setSelectedStudent(null);
       setAssignmentFilter("all");
     } catch (caught) {
+      if (importId !== latestImport.current) return;
       setReport(null);
       setError(caught instanceof Error ? caught.message : "The CSV could not be read.");
     }
@@ -301,8 +324,8 @@ export default function Home() {
       report.crn,
       report.totalPossiblePoints.toFixed(2),
       student.name,
-      student.pointsEarned.toFixed(2),
-      student.gradePercent.toFixed(2),
+      student.pointsEarned?.toFixed(2) ?? "",
+      student.gradePercent?.toFixed(2) ?? "",
       student.letterGrade,
     ]);
     const csv = [header, ...rows]
@@ -310,19 +333,21 @@ export default function Home() {
       .join("\r\n");
     const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    link.href = url;
     link.download = `${report.className.replaceAll(" ", "-")}-grade-summary.csv`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   return (
     <main>
       <div className="page-shell">
+        <input ref={inputRef} type="file" accept=".csv,text/csv" onChange={handleFileChange} hidden />
         {!report ? (
           <section className="upload-view" aria-labelledby="upload-title">
             <div className="intro-copy">
-              <h2 id="upload-title">Turn a Canvas grade export into a clear class summary.</h2>
+              <h1 id="upload-title">Turn a Canvas grade export into a clear class summary.</h1>
               <p>
                 Drop in the standard CSV export. The file is processed only in this browser
                 and is never uploaded.
@@ -340,16 +365,8 @@ export default function Home() {
               onDrop={handleDrop}
             >
               <div className="upload-icon" aria-hidden="true">CSV</div>
-              <h3>Drag your grade export here</h3>
+              <h2>Drag your grade export here</h2>
               <p>or choose it from your computer</p>
-              <input
-                ref={inputRef}
-                className="visually-hidden"
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleFileChange}
-                aria-label="Choose a Canvas grade CSV"
-              />
               <button className="primary-button" type="button" onClick={() => inputRef.current?.click()}>
                 Choose CSV file
               </button>
@@ -369,31 +386,31 @@ export default function Home() {
 
             <div className="focus-heading">
               <p>{report.courseNumber} · CRN {report.crn}</p>
-              <h2 id="student-focus-title">{selectedStudent.name}</h2>
+              <h1 id="student-focus-title" ref={studentHeadingRef} tabIndex={-1}>{selectedStudent.name}</h1>
               <span>{report.className}</span>
             </div>
 
             <div className="focus-summary">
               <article>
-                <span>Points earned</span>
-                <strong>{selectedStudent.pointsEarned.toFixed(2)}</strong>
+                <span>Current points</span>
+                <strong>{formatScore(selectedStudent.pointsEarned)}</strong>
               </article>
               <article>
                 <span>Points possible</span>
                 <strong>{report.totalPossiblePoints.toFixed(2)}</strong>
               </article>
               <article>
-                <span>Points missed</span>
-                <strong>{Math.max(
-                  report.totalPossiblePoints - selectedStudent.pointsEarned,
+                <span>Points missed on graded work</span>
+                <strong>{selectedStudent.assignments.reduce(
+                  (total, assignment) => total + (pointsMissed(assignment) ?? 0),
                   0,
                 ).toFixed(2)}</strong>
               </article>
               <article>
                 <span>Current grade</span>
-                <strong>{selectedStudent.gradePercent.toFixed(2)}%</strong>
+                <strong>{formatScore(selectedStudent.gradePercent, "%")}</strong>
                 <span className={`grade-badge${gradeColorClass(selectedStudent.letterGrade)}`}>
-                  {selectedStudent.letterGrade}
+                  {selectedStudent.letterGrade || "—"}
                 </span>
               </article>
             </div>
@@ -401,10 +418,10 @@ export default function Home() {
             <div className="assignment-card">
               <div className="assignment-heading">
                 <div>
-                  <h3>Assignment details</h3>
-                  <p>{focusedAssignments.length} of {selectedStudent.assignments.length} assignments</p>
+                  <h2 id="assignment-title">Assignment details</h2>
+                  <p role="status">{focusedAssignments.length} of {selectedStudent.assignments.length} assignments</p>
                 </div>
-                <div className="assignment-filters" aria-label="Filter assignments">
+                <div className="assignment-filters" role="group" aria-label="Filter assignments">
                   {([
                     ["all", "All assignments"],
                     ["missed", "Points missed"],
@@ -422,8 +439,9 @@ export default function Home() {
                   ))}
                 </div>
               </div>
-              <div className="table-scroll">
+              <div className="table-scroll" tabIndex={0} role="region" aria-labelledby="assignment-title">
                 <table className="assignment-table">
+                  <caption className="visually-hidden">Assignment details</caption>
                   <thead>
                     <tr>
                       <th scope="col">Assignment</th>
@@ -435,9 +453,7 @@ export default function Home() {
                   </thead>
                   <tbody>
                     {focusedAssignments.map((assignment, index) => {
-                      const missed = assignment.pointsEarned === null
-                        ? null
-                        : Math.max(assignment.pointsPossible - assignment.pointsEarned, 0);
+                      const missed = pointsMissed(assignment);
                       const result = assignment.pointsEarned === null
                         ? assignment.rawScore || "Ungraded"
                         : assignment.pointsPossible > 0
@@ -466,22 +482,14 @@ export default function Home() {
             </div>
           </section>
         ) : (
-          <section className="report-view" aria-live="polite">
+          <section className="report-view">
             <div className="report-heading">
               <div>
                 <p className="file-name">{report.fileName}</p>
-                <h2>{report.className}</h2>
+                <h1 ref={reportHeadingRef} tabIndex={-1}>{report.className}</h1>
                 <button className="text-button" type="button" onClick={() => inputRef.current?.click()}>
                   Choose a different file
                 </button>
-                <input
-                  ref={inputRef}
-                  className="visually-hidden"
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={handleFileChange}
-                  aria-label="Choose a different Canvas grade CSV"
-                />
               </div>
               <div className="summary-cards">
                 <article>
@@ -502,20 +510,27 @@ export default function Home() {
             <div className="table-card">
               <div className="table-title-row">
                 <div>
-                  <h3>Student grades</h3>
-                  <p>{filteredStudents.length} of {report.students.length} students</p>
+                  <h2 id="student-grades-title">Current student grades</h2>
+                  <p role="status">{filteredStudents.length} of {report.students.length} students</p>
                 </div>
                 <div className="table-actions">
+                  <label className="visually-hidden" htmlFor="student-filter">Filter students</label>
                   <input
                     ref={studentFilterRef}
                     className="student-filter-input"
+                    id="student-filter"
                     type="search"
                     value={studentFilter}
                     placeholder="Filter students"
-                    aria-label="Filter students"
                     onChange={(event) => setStudentFilter(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" && filteredStudents[0]) {
+                      if (
+                        event.key === "Enter" &&
+                        !event.nativeEvent.isComposing &&
+                        event.nativeEvent.keyCode !== 229 &&
+                        filteredStudents[0]
+                      ) {
+                        event.preventDefault();
                         openStudent(filteredStudents[0]);
                       }
                     }}
@@ -525,14 +540,16 @@ export default function Home() {
                   </button>
                 </div>
               </div>
-              <div className="table-scroll">
+              <p className="table-note">Check final, unposted, and override grades in Canvas before posting.</p>
+              <div className="table-scroll" tabIndex={0} role="region" aria-labelledby="student-grades-title">
                 <table>
+                  <caption className="visually-hidden">Current student grades from Canvas</caption>
                   <thead>
                     <tr>
                       <th scope="col">Student name</th>
-                      <th scope="col">Points earned</th>
-                      <th scope="col">Grade percent</th>
-                      <th scope="col">Letter grade</th>
+                      <th scope="col">Current points</th>
+                      <th scope="col">Current score</th>
+                      <th scope="col">Current grade</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -547,11 +564,11 @@ export default function Home() {
                             {student.name}
                           </button>
                         </th>
-                        <td>{student.pointsEarned.toFixed(2)}</td>
-                        <td>{student.gradePercent.toFixed(2)}%</td>
+                        <td>{formatScore(student.pointsEarned)}</td>
+                        <td>{formatScore(student.gradePercent, "%")}</td>
                         <td>
                           <span className={`grade-badge${gradeColorClass(student.letterGrade)}`}>
-                            {student.letterGrade}
+                            {student.letterGrade || "—"}
                           </span>
                         </td>
                       </tr>
@@ -569,8 +586,8 @@ export default function Home() {
             <section className="distribution-card" aria-labelledby="distribution-title">
               <div className="distribution-heading">
                 <div>
-                  <h3 id="distribution-title">Grade distribution</h3>
-                  <p>Students grouped by current letter grade</p>
+                  <h2 id="distribution-title">Grade distribution</h2>
+                  <p>Share of all students in each A–F grade band</p>
                 </div>
                 <span>{report.students.length} total</span>
               </div>
