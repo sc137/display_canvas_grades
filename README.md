@@ -41,35 +41,15 @@ The deployed application has no server-side storage, analytics, database, or fil
 
 ## Local development
 
-Node.js 22.13 or newer is required.
+Install Node.js 22.13 or newer, then run `npm ci`.
 
-```bash
-npm ci
-npm run dev
-```
-
-Open <http://localhost:3000>.
-
-## Test the static site locally
-
-```bash
-npm run build
-npm run start
-```
-
-The production site is generated in `out/`, and `npm run start` serves that folder at <http://localhost:3000>.
+- Run `npm run dev` to edit and preview the app at <http://localhost:3000>.
+- Run `npm run lint` to check the source and `npm test` to build and verify the static export in `out/`.
+- With Python 3 installed, stop the development server and run `npm run start` to preview that export at the same address.
 
 ## Deployment
 
 The GitHub Pages workflow checks and deploys the static site when `main` is pushed. Deployment status is available in the repository’s **Actions** tab.
-
-## Commands
-
-- `npm run dev`: start the Next.js development server
-- `npm run build`: generate the static site in `out/`
-- `npm run start`: serve the generated static site locally
-- `npm test`: build and verify the static site and current grade-report features
-- `npm run lint`: check the source for lint errors
 
 ## Project structure
 
